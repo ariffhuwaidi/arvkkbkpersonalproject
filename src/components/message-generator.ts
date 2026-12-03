@@ -1,13 +1,48 @@
 import type {
   MessageTemplateType,
   MessageTone,
-  MessageGeneratorInputs
+  MessageGeneratorInputs,
+  PatientRecord
 } from '../types';
-import { formatDisplayDate } from '../utils/date';
+import { formatDisplayDate, isDatePast } from '../utils/date';
+import { escapeHtml } from '../utils/escape';
+import { normalizeIC } from '../utils/merge';
+import { nextReview } from '../utils/mmt';
+import { toWhatsAppNumber } from '../utils/phone';
 import { toast } from './toast';
+
+/** How many matches the patient search shows at once. */
+const MAX_PATIENT_RESULTS = 8;
+
+/** The date a message type needs from a patient's record, if they have one. */
+export function patientDatesFor(
+  record: PatientRecord,
+  template: MessageTemplateType
+): Pick<MessageGeneratorInputs, 'scheduledDate' | 'oldDate'> {
+  const mmtReview = record.mmt ? nextReview(record.mmt)?.date : undefined;
+  const nextVisit = record.nextTca || mmtReview || '';
+  switch (template) {
+    case 'blood_collection':
+      return { scheduledDate: record.bloodInvestigationDate || '' };
+    case 'tca_reminder':
+      return { scheduledDate: nextVisit };
+    case 'tca_reschedule':
+      return { oldDate: nextVisit };
+    case 'missed_appointment': {
+      const lastDna = (record.appointments || [])
+        .filter(a => a.status === 'DNA')
+        .sort((a, b) => b.tcaDate.localeCompare(a.tcaDate))[0];
+      return { scheduledDate: lastDna?.tcaDate || (isDatePast(nextVisit) ? nextVisit : '') };
+    }
+    default:
+      return {};
+  }
+}
 
 export class MessageGenerator {
   private containerEl: HTMLElement;
+  private getPatients: () => PatientRecord[] = () => [];
+  private selectedPatient: PatientRecord | null = null;
   private currentInputs: MessageGeneratorInputs = {
     templateType: 'blood_collection',
     tone: 'polite',
@@ -24,6 +59,90 @@ export class MessageGenerator {
 
   public getElement(): HTMLElement {
     return this.containerEl;
+  }
+
+  /** Where the patient search gets its list from (live patients only). */
+  public setPatientSource(getPatients: () => PatientRecord[]): void {
+    this.getPatients = getPatients;
+  }
+
+  /** Fills in name, phone and the date this message type needs from the patient's record. */
+  public selectPatient(record: PatientRecord): void {
+    this.selectedPatient = record;
+    this.currentInputs.patientName = record.name;
+    this.currentInputs.phone = record.phone || '';
+    Object.assign(this.currentInputs, patientDatesFor(record, this.currentInputs.templateType));
+
+    (this.containerEl.querySelector('#msg-inp-name') as HTMLInputElement).value = record.name;
+    (this.containerEl.querySelector('#msg-inp-phone') as HTMLInputElement).value = record.phone || '';
+    const search = this.containerEl.querySelector('#msg-patient-search') as HTMLInputElement;
+    search.value = '';
+    search.hidden = true;
+    (this.containerEl.querySelector('#msg-patient-results') as HTMLElement).hidden = true;
+
+    const picked = this.containerEl.querySelector('#msg-picked') as HTMLElement;
+    picked.hidden = false;
+    picked.innerHTML = `
+      <span class="msg-picked-text"><strong>${escapeHtml(record.name)}</strong> · ${escapeHtml(record.phone || 'no phone')}</span>
+      <button type="button" class="msg-picked-clear" aria-label="Choose another patient">Change</button>`;
+    picked.querySelector('.msg-picked-clear')!.addEventListener('click', () => this.clearPatient(true));
+
+    this.renderDynamicFields();
+    this.updatePreview();
+  }
+
+  private clearPatient(focusSearch: boolean): void {
+    this.selectedPatient = null;
+    const picked = this.containerEl.querySelector('#msg-picked') as HTMLElement;
+    picked.hidden = true;
+    picked.innerHTML = '';
+    const search = this.containerEl.querySelector('#msg-patient-search') as HTMLInputElement;
+    search.hidden = false;
+    if (focusSearch) search.focus();
+  }
+
+  private renderPatientResults(query: string): void {
+    const box = this.containerEl.querySelector('#msg-patient-results') as HTMLElement;
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    const icQ = normalizeIC(q);
+    const matches = this.getPatients()
+      .filter(r => r.name.toLowerCase().includes(q) || (icQ.length >= 3 && normalizeIC(r.icNumber).includes(icQ)))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, MAX_PATIENT_RESULTS);
+
+    box.hidden = false;
+    box.innerHTML = matches.length
+      ? matches.map(r => `
+          <button type="button" class="msg-patient-option" role="option" data-id="${escapeHtml(r.id)}">
+            <span class="msg-patient-name">${escapeHtml(r.name)}</span>
+            <span class="msg-patient-meta">${escapeHtml(r.phone || 'no phone')} · IC ••••${escapeHtml(r.icNumber.replace(/\D/g, '').slice(-4))}</span>
+          </button>`).join('')
+      : '<div class="msg-patient-empty">No matching patient</div>';
+
+    box.querySelectorAll<HTMLButtonElement>('.msg-patient-option').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const rec = this.getPatients().find(r => r.id === btn.dataset.id);
+        if (rec) this.selectPatient(rec);
+      });
+    });
+  }
+
+  private updateWhatsAppTarget(): void {
+    const el = this.containerEl.querySelector('#msg-wa-target') as HTMLElement | null;
+    if (!el) return;
+    const raw = (this.currentInputs.phone || '').trim();
+    if (!raw) {
+      el.textContent = 'No phone number: WhatsApp will ask who to send it to.';
+    } else if (!toWhatsAppNumber(raw)) {
+      el.textContent = `"${raw}" doesn't look like a full phone number. Check it before sending.`;
+    } else {
+      el.textContent = `Opens a WhatsApp chat with ${raw}.`;
+    }
   }
 
   private render(): void {
@@ -77,6 +196,23 @@ export class MessageGenerator {
           <span class="msg-section-subtitle">Personalization</span>
         </div>
 
+        <div class="msg-field-group msg-patient-picker">
+          <label class="msg-field-label" for="msg-patient-search">
+            <span>Choose Patient</span>
+            <span class="msg-field-optional">(fills name, phone and date)</span>
+          </label>
+          <div id="msg-picked" class="msg-picked" hidden></div>
+          <input
+            type="search"
+            id="msg-patient-search"
+            class="form-input"
+            placeholder="Search name or IC"
+            autocomplete="off"
+            aria-controls="msg-patient-results"
+          />
+          <div id="msg-patient-results" class="msg-patient-results" role="listbox" aria-label="Matching patients" hidden></div>
+        </div>
+
         <div class="msg-form-grid msg-form-grid-2">
           <div class="msg-field-group">
             <label class="msg-field-label" for="msg-inp-name">
@@ -88,8 +224,8 @@ export class MessageGenerator {
               id="msg-inp-name"
               class="form-input"
               placeholder="e.g. Encik Ahmad"
-              value="${this.currentInputs.patientName || ''}"
-              autocomplete="name"
+              value="${escapeHtml(this.currentInputs.patientName || '')}"
+              autocomplete="off"
             />
           </div>
 
@@ -103,8 +239,8 @@ export class MessageGenerator {
               id="msg-inp-phone"
               class="form-input"
               placeholder="e.g. 012-345 6789"
-              value="${this.currentInputs.phone || ''}"
-              autocomplete="tel"
+              value="${escapeHtml(this.currentInputs.phone || '')}"
+              autocomplete="off"
             />
           </div>
         </div>
@@ -159,6 +295,7 @@ export class MessageGenerator {
               <span>Reset</span>
             </button>
           </div>
+          <p id="msg-wa-target" class="msg-wa-target" aria-live="polite"></p>
         </div>
       </section>
 
@@ -186,6 +323,9 @@ export class MessageGenerator {
       selectEl.value = this.currentInputs.templateType;
       selectEl.addEventListener('change', () => {
         this.currentInputs.templateType = selectEl.value as MessageTemplateType;
+        if (this.selectedPatient) {
+          Object.assign(this.currentInputs, patientDatesFor(this.selectedPatient, this.currentInputs.templateType));
+        }
         this.renderDynamicFields();
         this.updatePreview();
       });
@@ -221,8 +361,19 @@ export class MessageGenerator {
     if (phoneInput) {
       phoneInput.addEventListener('input', () => {
         this.currentInputs.phone = phoneInput.value;
+        this.updateWhatsAppTarget();
       });
     }
+
+    // 3b. Patient search
+    const searchInput = this.containerEl.querySelector('#msg-patient-search') as HTMLInputElement;
+    searchInput.addEventListener('input', () => this.renderPatientResults(searchInput.value));
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        searchInput.value = '';
+        this.renderPatientResults('');
+      }
+    });
 
     // 4. Copy Message Action
     const copyBtn = this.containerEl.querySelector('#btn-msg-copy');
@@ -247,13 +398,8 @@ export class MessageGenerator {
     if (waBtn) {
       waBtn.addEventListener('click', () => {
         const textarea = this.containerEl.querySelector('#msg-preview-text') as HTMLTextAreaElement;
-        const phone = this.currentInputs.phone ? this.currentInputs.phone.replace(/[^0-9]/g, '') : '';
         const encodedMsg = encodeURIComponent(textarea.value || '');
-
-        let formattedPhone = phone;
-        if (formattedPhone.startsWith('0')) {
-          formattedPhone = '60' + formattedPhone.slice(1);
-        }
+        const formattedPhone = toWhatsAppNumber(this.currentInputs.phone);
 
         if (formattedPhone) {
           window.open(`https://wa.me/${formattedPhone}?text=${encodedMsg}`, '_blank');
@@ -282,6 +428,7 @@ export class MessageGenerator {
         if (nameInp) nameInp.value = '';
         const phoneInp = this.containerEl.querySelector('#msg-inp-phone') as HTMLInputElement;
         if (phoneInp) phoneInp.value = '';
+        this.clearPatient(false);
 
         this.renderDynamicFields();
         this.updatePreview();
@@ -309,14 +456,14 @@ export class MessageGenerator {
             <span>Blood Collection Date</span>
           </label>
           <div class="date-input-container">
-            <input type="date" id="msg-inp-date" class="form-input" value="${this.currentInputs.scheduledDate || ''}" />
+            <input type="date" id="msg-inp-date" class="form-input" value="${escapeHtml(this.currentInputs.scheduledDate || '')}" />
           </div>
         </div>
         <div class="msg-field-group">
           <label class="msg-field-label" for="msg-inp-time">
             <span>Arrival Time</span>
           </label>
-          <input type="text" id="msg-inp-time" class="form-input" value="${this.currentInputs.time || 'Sebelum 8.30 pagi'}" placeholder="e.g. Sebelum 8.30 pagi" />
+          <input type="text" id="msg-inp-time" class="form-input" value="${escapeHtml(this.currentInputs.time || 'Sebelum 8.30 pagi')}" placeholder="e.g. Sebelum 8.30 pagi" />
         </div>
       `;
     } else if (tpl === 'tca_reschedule') {
@@ -329,7 +476,7 @@ export class MessageGenerator {
               <span>Original TCA Date</span>
             </label>
             <div class="date-input-container">
-              <input type="date" id="msg-inp-old-date" class="form-input" value="${this.currentInputs.oldDate || ''}" />
+              <input type="date" id="msg-inp-old-date" class="form-input" value="${escapeHtml(this.currentInputs.oldDate || '')}" />
             </div>
           </div>
           <div class="msg-field-group">
@@ -337,7 +484,7 @@ export class MessageGenerator {
               <span>New TCA Date</span>
             </label>
             <div class="date-input-container">
-              <input type="date" id="msg-inp-new-date" class="form-input" value="${this.currentInputs.newDate || ''}" />
+              <input type="date" id="msg-inp-new-date" class="form-input" value="${escapeHtml(this.currentInputs.newDate || '')}" />
             </div>
           </div>
         </div>
@@ -347,13 +494,13 @@ export class MessageGenerator {
             <label class="msg-field-label" for="msg-inp-time">
               <span>Time</span>
             </label>
-            <input type="text" id="msg-inp-time" class="form-input" value="${this.currentInputs.time || '8.30 pagi'}" placeholder="e.g. 8.30 pagi" />
+            <input type="text" id="msg-inp-time" class="form-input" value="${escapeHtml(this.currentInputs.time || '8.30 pagi')}" placeholder="e.g. 8.30 pagi" />
           </div>
           <div class="msg-field-group">
             <label class="msg-field-label" for="msg-inp-reason">
               <span>Reason for Rescheduling</span>
             </label>
-            <input type="text" id="msg-inp-reason" class="form-input" placeholder="e.g. keperluan klinikal / cuti umum" value="${this.currentInputs.reason || 'keperluan klinikal'}" />
+            <input type="text" id="msg-inp-reason" class="form-input" placeholder="e.g. keperluan klinikal / cuti umum" value="${escapeHtml(this.currentInputs.reason || 'keperluan klinikal')}" />
           </div>
         </div>
       `;
@@ -366,14 +513,14 @@ export class MessageGenerator {
             <span>TCA Appointment Date</span>
           </label>
           <div class="date-input-container">
-            <input type="date" id="msg-inp-date" class="form-input" value="${this.currentInputs.scheduledDate || ''}" />
+            <input type="date" id="msg-inp-date" class="form-input" value="${escapeHtml(this.currentInputs.scheduledDate || '')}" />
           </div>
         </div>
         <div class="msg-field-group">
           <label class="msg-field-label" for="msg-inp-time">
             <span>Appointment Time</span>
           </label>
-          <input type="text" id="msg-inp-time" class="form-input" value="${this.currentInputs.time || '8.30 pagi'}" placeholder="e.g. 8.30 pagi" />
+          <input type="text" id="msg-inp-time" class="form-input" value="${escapeHtml(this.currentInputs.time || '8.30 pagi')}" placeholder="e.g. 8.30 pagi" />
         </div>
       `;
     } else if (tpl === 'missed_appointment') {
@@ -385,7 +532,7 @@ export class MessageGenerator {
             <span>Missed Appointment Date</span>
           </label>
           <div class="date-input-container">
-            <input type="date" id="msg-inp-date" class="form-input" value="${this.currentInputs.scheduledDate || ''}" />
+            <input type="date" id="msg-inp-date" class="form-input" value="${escapeHtml(this.currentInputs.scheduledDate || '')}" />
           </div>
         </div>
       `;
@@ -398,13 +545,13 @@ export class MessageGenerator {
             <span>Subject</span>
             <span class="msg-field-optional">(Optional)</span>
           </label>
-          <input type="text" id="msg-inp-subject" class="form-input" placeholder="e.g. Susulan Pengambilan Ubat" value="${this.currentInputs.subject || ''}" />
+          <input type="text" id="msg-inp-subject" class="form-input" placeholder="e.g. Susulan Pengambilan Ubat" value="${escapeHtml(this.currentInputs.subject || '')}" />
         </div>
         <div class="msg-field-group">
           <label class="msg-field-label" for="msg-inp-instr">
             <span>Instructions / Content</span>
           </label>
-          <textarea id="msg-inp-instr" class="form-textarea" rows="3" placeholder="Sila hadir ke kaunter farmasi...">${this.currentInputs.instructions || ''}</textarea>
+          <textarea id="msg-inp-instr" class="form-textarea" rows="3" placeholder="Sila hadir ke kaunter farmasi...">${escapeHtml(this.currentInputs.instructions || '')}</textarea>
         </div>
       `;
     } else if (tpl === 'custom') {
@@ -415,7 +562,7 @@ export class MessageGenerator {
           <label class="msg-field-label" for="msg-inp-custom">
             <span>Message Content</span>
           </label>
-          <textarea id="msg-inp-custom" class="form-textarea" rows="4" placeholder="Tulis mesej klinikal di sini...">${this.currentInputs.customContent || ''}</textarea>
+          <textarea id="msg-inp-custom" class="form-textarea" rows="4" placeholder="Tulis mesej klinikal di sini...">${escapeHtml(this.currentInputs.customContent || '')}</textarea>
         </div>
       `;
     }
@@ -523,5 +670,6 @@ export class MessageGenerator {
     if (textarea) {
       textarea.value = this.generateMessageText();
     }
+    this.updateWhatsAppTarget();
   }
 }

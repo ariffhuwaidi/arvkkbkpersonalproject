@@ -28,7 +28,8 @@ import { LockScreen } from './components/lock-screen';
 import { hasPin } from './utils/app-lock';
 
 import { createHeader } from './components/header';
-import { createRecordCard, RecordCardActions } from './components/record-card';
+import { createArvTable, createMmtTable } from './components/patient-table';
+import type { ArvRowActions } from './components/patient-table';
 import { RecordModal } from './components/record-modal';
 import { DetailsModal, DetailsModalHandlers } from './components/details-modal';
 import { SortSheet } from './components/sort-sheet';
@@ -42,7 +43,6 @@ import { renderTCAView } from './components/tca-view';
 import { MMTModal } from './components/mmt-modal';
 import { MMTEnrolModal } from './components/mmt-enrol-modal';
 import type { MMTEnrolData } from './components/mmt-enrol-modal';
-import { createMMTCard } from './components/mmt-card';
 import { renderMMTReviewView } from './components/mmt-view';
 import { inProgram, newMMTProfile, doseStatusOn, followUpReasons, urineDue, programsOf } from './utils/mmt';
 import { findByIC } from './utils/merge';
@@ -62,6 +62,8 @@ class App {
 
   private lockScreen!: LockScreen;
   private recordsLoaded = false;
+  /** Patient rows opened in the list; kept across re-renders. */
+  private expandedRows = new Set<string>();
   private program: ProgramId = getSavedProgram();
   private mmtModal!: MMTModal;
   private mmtEnrolModal!: MMTEnrolModal;
@@ -111,7 +113,8 @@ class App {
         await recordStorage.purge(id);
         this.backupSoon();
       },
-      onLockNow: () => this.lockScreen.lock()
+      onLockNow: () => this.lockScreen.lock(),
+      getPatients: () => this.records
     });
     this.appointmentModal = new AppointmentModal();
     this.bloodCollectionModal = new BloodCollectionModal();
@@ -418,12 +421,16 @@ class App {
         this.viewContainerEl.appendChild(renderMMTReviewView(filtered, (r) => this.openMMTProfile(r)));
       } else {
         const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
-        for (const record of sorted) {
-          this.viewContainerEl.appendChild(createMMTCard(record, {
+        this.viewContainerEl.className = 'records-table-container';
+        this.viewContainerEl.appendChild(createMmtTable(sorted, {
+          today: getLocalTodayISO(),
+          expanded: this.expandedRows,
+          actions: (record) => ({
             onView: () => this.openMMTProfile(record),
+            onMessage: () => this.openMessageFor(record),
             onQuickDose: (status) => { void this.handleQuickDose(record, status); }
-          }));
-        }
+          })
+        }));
       }
       return;
     }
@@ -500,10 +507,18 @@ class App {
     // TAB 1: Records Tab View
     if (this.activeTab === 'records') {
       const sorted = sortRecords(filtered, this.currentSort);
-      for (const record of sorted) {
-        const cardEl = createRecordCard(record, this.buildCardActions(record));
-        this.viewContainerEl.appendChild(cardEl);
-      }
+      this.viewContainerEl.className = 'records-table-container';
+      this.viewContainerEl.appendChild(createArvTable(sorted, {
+        sort: this.currentSort,
+        onSort: (next) => {
+          this.currentSort = next;
+          saveSortPreference(next);
+          this.updateSortTriggerLabel();
+          this.renderCurrentView();
+        },
+        expanded: this.expandedRows,
+        actions: (record) => this.buildRowActions(record)
+      }));
       return;
     }
 
@@ -530,7 +545,13 @@ class App {
     };
   }
 
-  private buildCardActions(record: PatientRecord): RecordCardActions {
+  /** Opens More > Message Generator with this patient's name, phone and dates filled in. */
+  private openMessageFor(record: PatientRecord): void {
+    this.navBar.setActiveTab('more');
+    this.settingsModal.openMessageFor(record);
+  }
+
+  private buildRowActions(record: PatientRecord): ArvRowActions {
     return {
       onView: () => {
         this.detailsModal.open(record, this.buildDetailsHandlers());
@@ -538,6 +559,7 @@ class App {
       onEdit: () => {
         this.recordModal.open(record, this.records, (saved) => this.handleSaveRecord(saved));
       },
+      onMessage: () => this.openMessageFor(record),
       onDelete: () => {
         this.handleDeleteRecord(record);
       },

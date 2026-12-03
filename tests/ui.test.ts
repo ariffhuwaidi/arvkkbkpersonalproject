@@ -2,13 +2,12 @@
 // Renders real components in a simulated browser page and checks what a user sees.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NavigationBar } from '../src/components/nav-bar';
-import { createRecordCard } from '../src/components/record-card';
-import { createMMTCard } from '../src/components/mmt-card';
+import { openCardDropdownMenu } from '../src/components/record-card';
 import { MessageGenerator } from '../src/components/message-generator';
 import { renderSecurityPane } from '../src/components/settings/security-pane';
 import { renderDeletedPane, refreshDeletedList } from '../src/components/settings/deleted-pane';
 import { hasPin, removePin } from '../src/utils/app-lock';
-import { mmt, rec } from './helpers';
+import { rec } from './helpers';
 
 afterEach(() => { document.body.innerHTML = ''; });
 
@@ -25,31 +24,17 @@ describe('bottom navigation', () => {
   });
 });
 
-describe('patient card menu', () => {
+describe('patient menu', () => {
   it('offers the five actions and runs the chosen one', () => {
     const actions = { onView: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onToggleActive: vi.fn(), onChangeCategory: vi.fn() };
-    const card = createRecordCard(rec({ id: 'a', patientType: 'New' }), actions);
-    document.body.appendChild(card);
-    card.querySelector<HTMLButtonElement>('.btn-card-menu')!.click();
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    openCardDropdownMenu(trigger, rec({ id: 'a', patientType: 'New' }), actions);
     const items = [...document.querySelectorAll<HTMLButtonElement>('.ios-menu-item')];
     expect(items.map(i => i.textContent!.trim())).toEqual(['View Profile', 'Edit Patient', 'Change Category', 'Deactivate Patient', 'Delete Patient']);
     items[2].click();
     expect(actions.onChangeCategory).toHaveBeenCalledWith('Existing');
     expect(actions.onView).not.toHaveBeenCalled();
-  });
-
-  it('escapes the patient name', () => {
-    const card = createRecordCard(rec({ name: '<img src=x onerror=alert(1)>' }), () => {});
-    expect(card.querySelector('img')).toBeNull();
-    expect(card.textContent).toContain('<img src=x');
-  });
-});
-
-describe('MMT card', () => {
-  it('escapes the patient name and shows the dose', () => {
-    const card = createMMTCard(rec({ name: '<b>x</b>', programs: ['MMT'], mmt: mmt({ currentDoseMg: 60 }) }), { onView: () => {}, onQuickDose: () => {} });
-    expect(card.querySelector('b')).toBeNull();
-    expect(card.textContent).toContain('60 mg');
   });
 });
 

@@ -380,3 +380,66 @@ body.is-locked .settings-page { visibility: hidden; }
 .mmt-add { margin-top: 10px; }
 .mmt-add > summary { cursor: pointer; font-size: 15px; font-weight: 600; color: var(--color-accent); min-height: 44px; display: flex; align-items: center; list-style: none; }
 .mmt-add > summary::-webkit-details-marker { display: none; }
+
+/* ---------------------------------------------------------------- Compact patient list */
+.records-table-container { display: block; }
+.patient-table { background: var(--color-bg-secondary); border: 0.5px solid var(--color-separator); border-radius: var(--radius-lg); overflow: hidden; }
+.pt-head, .pt-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.05fr) 18px; gap: 8px; align-items: center; padding: 9px 12px; }
+.pt-head { background: var(--color-bg-tertiary); position: sticky; top: 0; z-index: 1; padding-top: 7px; padding-bottom: 7px; }
+.pt-th { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); text-align: left; background: none; border: 0; padding: 0; font-family: inherit; min-height: 28px; display: flex; align-items: center; }
+.pt-sort { cursor: pointer; }
+.pt-sort.is-active { color: var(--color-accent); }
+.pt-item + .pt-item { border-top: 0.5px solid var(--color-separator); }
+.pt-row { cursor: pointer; min-height: 52px; -webkit-tap-highlight-color: transparent; }
+.pt-row:hover { background: var(--color-bg-primary); }
+.pt-row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.pt-row.is-inactive .pt-name { color: var(--color-text-tertiary); }
+.pt-row[aria-expanded="true"] { background: var(--color-bg-primary); }
+.pt-chevron { color: var(--color-text-tertiary); transition: transform 0.15s ease; }
+.pt-row[aria-expanded="true"] .pt-chevron { transform: rotate(180deg); }
+.pt-cell { min-width: 0; font-size: 13.5px; color: var(--color-text-primary); line-height: 1.3; }
+.pt-name { font-weight: 600; font-size: 14.5px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pt-sub { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+.pt-muted { font-size: 12.5px; color: var(--color-text-tertiary); }
+.pt-date { font-weight: 600; }
+.pt-rel { font-weight: 400; font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+.pt-date.is-bad, .pt-date.is-bad .pt-rel, .is-bad { color: #C20013; }
+.pt-date.is-soon .pt-rel { color: var(--color-accent); font-weight: 600; }
+.pt-note { font-weight: 600; white-space: nowrap; }
+.is-ok { color: #1E7A34; }
+.is-warn { color: #9A5700; }
+[data-theme="dark"] .pt-date.is-bad, [data-theme="dark"] .pt-date.is-bad .pt-rel, [data-theme="dark"] .is-bad { color: #FF6B6B; }
+[data-theme="dark"] .is-ok { color: #5AD27A; }
+[data-theme="dark"] .is-warn { color: #FFB340; }
+.pt-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.pt-chip { font-size: 11.5px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: var(--color-bg-tertiary); color: var(--color-text-secondary); white-space: nowrap; }
+.pt-chip-more { background: none; border: 0.5px solid var(--color-separator); }
+.pt-detail { padding: 4px 12px 12px; background: var(--color-bg-primary); }
+.pt-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 4px 0 10px; }
+.pt-facts > div { min-width: 0; }
+.pt-facts .pt-wide { grid-column: 1 / -1; }
+.pt-facts dt { font-size: 11.5px; color: var(--color-text-secondary); }
+.pt-facts dd { margin: 1px 0 0; font-size: 13.5px; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.pt-plan { white-space: pre-wrap; }
+.pt-link { color: var(--color-accent); text-decoration: none; font-weight: 600; }
+.pt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pt-actions button { min-height: 40px; padding: 0 14px; font-size: 14px; font-weight: 600; flex: 1 1 auto; }
+@media (min-width: 680px) {
+  .pt-head, .pt-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) 18px; padding-left: 16px; padding-right: 16px; }
+  .pt-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pt-actions button { flex: 0 0 auto; }
+}
+
+/* ---------------------------------------------------------------- Message Generator patient picker */
+.msg-patient-picker { margin-bottom: 12px; position: relative; }
+.msg-patient-results { margin-top: 6px; background: var(--color-bg-secondary); border: 0.5px solid var(--color-separator); border-radius: var(--radius-md, 10px); overflow: hidden; }
+.msg-patient-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 48px; padding: 8px 12px; background: none; border: 0; text-align: left; font-family: inherit; cursor: pointer; }
+.msg-patient-option + .msg-patient-option { border-top: 0.5px solid var(--color-separator); }
+.msg-patient-option:hover, .msg-patient-option:focus-visible { background: var(--color-bg-primary); }
+.msg-patient-name { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
+.msg-patient-meta { font-size: 12.5px; color: var(--color-text-secondary); }
+.msg-patient-empty { padding: 12px; font-size: 13px; color: var(--color-text-secondary); }
+.msg-picked { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: var(--radius-md, 10px); background: var(--color-bg-primary); border: 0.5px solid var(--color-separator); }
+.msg-picked-text { font-size: 14px; color: var(--color-text-primary); min-width: 0; overflow-wrap: anywhere; }
+.msg-picked-clear { background: none; border: 0; color: var(--color-accent); font-weight: 600; font-size: 14px; min-height: 36px; cursor: pointer; font-family: inherit; }
+.msg-wa-target { margin: 8px 2px 0; font-size: 12.5px; color: var(--color-text-secondary); }

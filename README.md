@@ -12,7 +12,7 @@ A mobile-first, iOS-inspired personal record tracker designed primarily for iPho
 ## Key Features
 
 1. **Two-Tab App Navigation**:
-   - **Records Tab**: Search, All / New / Existing segmented filter, multi-criteria sorting, and responsive patient cards.
+   - **Records Tab**: Search, All / New / Existing filter and sorting, with patients in a compact list (Patient, Next TCA / blood, Blood tests). Tap a column header to sort; tap a row to open IC, phone, plan and actions (Open profile, Edit, Message, More). The MMT list shows dose, today's status, missed days and next review the same way.
    - **TCA Tab**: Chronologically grouped appointment timeline with sticky headers:
      - **Overdue**
      - **This Week (Next 7 days)**
@@ -120,6 +120,7 @@ Tests live in `tests/` and use Vitest. Storage tests run the real IndexedDB code
 
 - **One app, two programs.** The ARV | MMT switch in the header changes the whole app. A person can be in both programs and stays one record (matched by IC number). Removing someone from one program keeps the other.
 - **Three tabs.** Records, TCA (called Review in MMT) and More. More holds the Message Generator, Google Drive, Local Data, Security, Recently Deleted and About.
+- **Message Generator:** search a patient by name or IC (or press Message on a patient row) to fill in their name, phone and the right date. Open WhatsApp then goes straight to their number (Malaysian numbers are converted to the 60 format).
 - **MMT records:** current dose and dose history, a daily dose log (dispensed or missed), take-home supplies, urine tests, and reviews. Patients are listed under "Needs follow-up" after 3 days of missed doses or an overdue review. Both numbers are constants at the top of `src/utils/mmt.ts`.
 - **Security:** optional PIN lock with auto-lock, encrypted Drive backups and exports (passphrase, AES-256-GCM), Recently Deleted for 30 days, and Sync Now to merge changes from another device (newest edit per patient wins).
 - **Tests:** `npm test` type-checks, runs every test and builds. The build output (`dist/`) is not committed.

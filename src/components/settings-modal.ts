@@ -19,6 +19,8 @@ export interface SettingsHandlers {
   onRestoreDeleted: (id: string) => Promise<void>;
   onPurgeDeleted: (id: string) => Promise<void>;
   onLockNow: () => void;
+  /** Live patients, for the Message Generator's patient search. */
+  getPatients: () => PatientRecord[];
 }
 
 export class SettingsModal {
@@ -30,6 +32,13 @@ export class SettingsModal {
 
   public configure(handlers: SettingsHandlers): void {
     this.handlers = handlers;
+    this.messageGenerator.setPatientSource(handlers.getPatients);
+  }
+
+  /** Jumps to the Message Generator with this patient already chosen. */
+  public openMessageFor(record: PatientRecord): void {
+    this.switchTab('message_gen');
+    this.messageGenerator.selectPatient(record);
   }
 
   constructor() {
