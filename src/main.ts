@@ -38,7 +38,10 @@ import { AppointmentModal } from './components/appointment-modal';
 import { BloodCollectionModal, BloodModalAction } from './components/blood-collection-modal';
 import { confirmSheet } from './components/confirm-sheet';
 import { toast } from './components/toast';
-import { NavigationBar, getSavedTab } from './components/nav-bar';
+import { NavigationBar } from './components/nav-bar';
+import { renderTodayView } from './components/today-view';
+import { planToday, backupStatus } from './utils/today';
+import type { TodayFilter, TodayRow } from './utils/today';
 import { renderTCAView } from './components/tca-view';
 import { MMTModal } from './components/mmt-modal';
 import { MMTEnrolModal } from './components/mmt-enrol-modal';
@@ -61,7 +64,9 @@ class App {
   private searchQuery: string = '';
   private currentSort: SortField = getSavedSort();
   private currentFilter: PatientTypeFilter = 'all';
-  private activeTab: ActiveTab = getSavedTab();
+  /** The app opens on Today, the screen that lists the day's jobs. */
+  private activeTab: ActiveTab = 'today';
+  private todayFilter: TodayFilter = 'all';
 
   private lockScreen!: LockScreen;
   private recordsLoaded = false;
@@ -374,14 +379,23 @@ class App {
     // The More tab is a separate page, not a list of patients
     const isMore = this.activeTab === 'more';
     const isBlood = this.activeTab === 'blood' && this.program === 'ARV';
+    const isToday = this.activeTab === 'today';
+    document.body.setAttribute('data-tab', this.activeTab); // lets the styles tell which tab is open
     document.querySelector('.main-content')?.classList.toggle('is-hidden', isMore);
-    document.querySelector('.toolbar-section')?.classList.toggle('is-hidden', isBlood);
-    document.querySelector('.fab-add')?.toggleAttribute('hidden', isMore || isBlood);
+    document.querySelector('.toolbar-section')?.classList.toggle('is-hidden', isBlood || isToday);
+    document.querySelector('.fab-add')?.toggleAttribute('hidden', isMore || isBlood || isToday);
+    // Today shows ARV and MMT together, so the header's program switch would only confuse there.
+    document.querySelector('#program-switch')?.toggleAttribute('hidden', isToday);
     if (isMore) {
       this.settingsModal.open(() => recordStorage.listAll(), (recs, mode) => this.handleImportRecords(recs, mode));
       return;
     }
     this.settingsModal.hide();
+
+    if (isToday) {
+      this.renderTodayTab();
+      return;
+    }
 
     if (isBlood) {
       this.renderBloodTab();
@@ -560,6 +574,56 @@ class App {
       onBloodAction: (rec, collection, action) => this.handleBloodAction(rec, collection, action),
       onScheduleBloodCollection: (rec) => this.handleScheduleBloodCollection(rec)
     };
+  }
+
+  // ------------------------------------------------------------------ Today
+
+  private renderTodayTab(): void {
+    this.summaryStripEl.style.display = 'none';
+    const today = getLocalTodayISO();
+    const plan = planToday(this.records, today, this.todayFilter, loadBloodSettings(), loadBloodOverrides(today));
+
+    this.viewContainerEl.className = 'today-container';
+    this.viewContainerEl.innerHTML = '';
+    this.viewContainerEl.appendChild(renderTodayView({
+      plan,
+      today,
+      filter: this.todayFilter,
+      backup: backupStatus(googleDriveBackupService.getLastBackupTime()),
+      pinOn: hasPin(),
+      handlers: {
+        onFilter: (filter) => { this.todayFilter = filter; this.renderCurrentView(); },
+        onOpenBlood: () => this.openBloodTab(),
+        onAttended: (row) => { void this.markTodayTca(row, 'Attended'); },
+        onDna: (row) => { void this.markTodayTca(row, 'DNA'); },
+        onMessage: (record) => this.openMessageFor(record),
+        onDose: (row, status) => { void this.handleQuickDose(row.record, status); },
+        onOpen: (record, profile) => this.openPatient(record, profile),
+        onLock: () => this.lockScreen.lock(),
+        onBackup: () => {
+          this.navBar.setActiveTab('more');
+          this.settingsModal.switchTab('gdrive');
+        },
+        search: (query) => filterRecords(this.records, query, 'all')
+      }
+    }));
+  }
+
+  private markTodayTca(row: TodayRow, status: AppointmentStatus): Promise<void> {
+    const appointment = (row.record.appointments || []).find(a => a.id === row.appointmentId);
+    if (!appointment) return Promise.resolve();
+    return this.handleUpdateStatus(row.record, appointment, status);
+  }
+
+  private openPatient(record: PatientRecord, profile: 'ARV' | 'MMT'): void {
+    if (profile === 'MMT') this.openMMTProfile(record);
+    else this.detailsModal.open(record, this.buildDetailsHandlers());
+  }
+
+  /** The Blood tab is ARV only, so leave MMT view first if that is where the app was. */
+  private openBloodTab(): void {
+    if (this.program === 'MMT') this.setProgram('ARV');
+    this.navBar.setActiveTab('blood');
   }
 
   // ------------------------------------------------------------------ Blood days

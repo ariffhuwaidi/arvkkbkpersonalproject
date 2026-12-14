@@ -5,11 +5,11 @@ export const TAB_STORAGE_KEY = 'arv_kkbk_active_tab';
 export function getSavedTab(): ActiveTab {
   try {
     const saved = localStorage.getItem(TAB_STORAGE_KEY);
-    if (saved === 'records' || saved === 'tca' || saved === 'blood' || saved === 'more') {
+    if (saved === 'today' || saved === 'records' || saved === 'tca' || saved === 'blood' || saved === 'more') {
       return saved;
     }
   } catch {}
-  return 'records';
+  return 'today';
 }
 
 export function saveActiveTab(tab: ActiveTab): void {
@@ -36,6 +36,16 @@ export class NavigationBar {
     this.mobileNavEl.setAttribute('aria-label', 'Main Navigation');
 
     this.mobileNavEl.innerHTML = `
+      <button type="button" class="tab-item ${this.activeTab === 'today' ? 'is-active' : ''}" data-tab="today" role="tab" aria-selected="${this.activeTab === 'today'}">
+        <div class="tab-icon-wrapper">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+          </svg>
+        </div>
+        <span class="tab-label">Today</span>
+      </button>
+
       <button type="button" class="tab-item ${this.activeTab === 'records' ? 'is-active' : ''}" data-tab="records" role="tab" aria-selected="${this.activeTab === 'records'}">
         <div class="tab-icon-wrapper">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

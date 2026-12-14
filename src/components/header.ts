@@ -31,6 +31,9 @@ export function createHeader(callbacks: HeaderCallbacks): HTMLElement {
 
         <!-- Desktop Segmented Navigation (>= 900px) -->
         <div class="desktop-nav-tabs" id="header-desktop-tabs" role="tablist" aria-label="Desktop Views">
+          <button type="button" class="desktop-tab-btn ${callbacks.activeTab === 'today' ? 'is-active' : ''}" data-tab="today" role="tab" aria-selected="${callbacks.activeTab === 'today'}">
+            Today
+          </button>
           <button type="button" class="desktop-tab-btn ${callbacks.activeTab === 'records' ? 'is-active' : ''}" data-tab="records" role="tab" aria-selected="${callbacks.activeTab === 'records'}">
             Records
           </button>
