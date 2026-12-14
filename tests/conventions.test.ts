@@ -24,6 +24,7 @@ describe('project rules', () => {
     const allowed = new Set([
       'PROGRAM_KEY', 'VERIFIER_KEY', 'FAIL_KEY', 'PIN_KEY', 'TIMEOUT_KEY',
       'GDRIVE_CLIENT_ID_KEY', 'GDRIVE_LAST_BACKUP_KEY', 'GDRIVE_LAST_FILE_KEY', 'GDRIVE_BACKUP_PENDING_KEY',
+      'GDRIVE_SHEET_ENABLED_KEY', 'GDRIVE_SHEET_ID_KEY',
       'TAB_STORAGE_KEY', 'SORT_STORAGE_KEY', 'THEME_STORAGE_KEY'
     ]);
     const writes = srcFiles().flatMap(f => [...read(f).matchAll(/localStorage\.setItem\(\s*([^,]+),/g)].map(m => `${path.basename(f)}: ${m[1].trim()}`));

@@ -6,6 +6,8 @@ import type {
 import { encryptJSON } from './crypto';
 import { ensureBackupPassphrase, openBackupPayload } from './backup-passphrase';
 import { CURRENT_SCHEMA_VERSION } from './export-import';
+import { buildPatientSheetCSV } from './patient-sheet';
+import { getLocalTodayISO } from './date';
 
 export const GDRIVE_FOLDER_ID = '1KSu4II21PraMavPwi6q2Y3ZUdPnedMVS';
 export const GDRIVE_FOLDER_URL = `https://drive.google.com/drive/folders/${GDRIVE_FOLDER_ID}`;
@@ -15,6 +17,12 @@ export const GDRIVE_TOKEN_EXP_KEY = 'arv_kkbk_gdrive_token_exp';
 export const GDRIVE_LAST_BACKUP_KEY = 'arv_kkbk_gdrive_last_backup_time';
 export const GDRIVE_LAST_FILE_KEY = 'arv_kkbk_gdrive_last_backup_file';
 const GDRIVE_BACKUP_PENDING_KEY = 'arv_kkbk_gdrive_backup_pending';
+/** Patient Google Sheet: off unless turned on in Settings, because the sheet is not encrypted. */
+const GDRIVE_SHEET_ENABLED_KEY = 'arv_kkbk_gdrive_sheet_enabled';
+const GDRIVE_SHEET_ID_KEY = 'arv_kkbk_gdrive_sheet_id';
+export const PATIENT_SHEET_NAME = 'ARV KKBK patient list';
+
+export type SheetSyncResult = 'off' | 'updated' | 'created' | 'failed';
 
 export class GoogleDriveBackupService {
   private status: GoogleDriveBackupStatus = 'Not Connected';
@@ -328,8 +336,10 @@ export class GoogleDriveBackupService {
           localStorage.setItem(GDRIVE_LAST_FILE_KEY, filename);
         } catch {}
 
+        // The backup is safe in Drive; the sheet is a convenience on top and never fails the backup.
+        const sheet = await this.syncPatientSheet(records);
         this.status = 'Backup Successful';
-        this.lastError = '';
+        this.lastError = sheet === 'failed' ? 'Backup saved, but the patient sheet could not be updated. It will try again at the next backup.' : '';
         this.notifyStatus();
         return true;
       }
@@ -345,6 +355,78 @@ export class GoogleDriveBackupService {
       return false;
     } finally {
       this.isBackingUp = false;
+    }
+  }
+
+  // ------------------------------------------------------------ Patient Google Sheet
+
+  public isPatientSheetEnabled(): boolean {
+    try { return localStorage.getItem(GDRIVE_SHEET_ENABLED_KEY) === '1'; } catch { return false; }
+  }
+
+  /** Turning it off stops updates; the sheet already in Drive stays until you delete it there. */
+  public setPatientSheetEnabled(enabled: boolean): void {
+    try {
+      if (enabled) localStorage.setItem(GDRIVE_SHEET_ENABLED_KEY, '1');
+      else localStorage.removeItem(GDRIVE_SHEET_ENABLED_KEY);
+    } catch { /* ignore */ }
+  }
+
+  public getPatientSheetUrl(): string {
+    let id = '';
+    try { id = localStorage.getItem(GDRIVE_SHEET_ID_KEY) || ''; } catch { /* ignore */ }
+    return id ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit` : '';
+  }
+
+  /**
+   * Writes the patient list into one Google Sheet in the backup folder: creates
+   * it the first time, then replaces its contents. Drive turns the uploaded CSV
+   * into a Sheet, so this needs no permission beyond the existing drive.file
+   * access. If the sheet was deleted in Drive, a new one is made.
+   */
+  public async syncPatientSheet(records: PatientRecord[]): Promise<SheetSyncResult> {
+    if (!this.isPatientSheetEnabled()) return 'off';
+    const token = this.getAccessToken();
+    if (!token) return 'failed';
+
+    const csv = buildPatientSheetCSV(records, getLocalTodayISO());
+    let sheetId = '';
+    try { sheetId = localStorage.getItem(GDRIVE_SHEET_ID_KEY) || ''; } catch { /* ignore */ }
+
+    try {
+      if (sheetId) {
+        const res = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(sheetId)}?uploadType=media`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'text/csv; charset=UTF-8' },
+          body: csv
+        });
+        if (res.ok) return 'updated';
+        if (res.status !== 404) return 'failed';
+        // Deleted or no longer ours: make a new one below.
+      }
+
+      const boundary = '-------arvkkbksheet' + Date.now();
+      const metadata = {
+        name: PATIENT_SHEET_NAME,
+        mimeType: 'application/vnd.google-apps.spreadsheet',
+        parents: [GDRIVE_FOLDER_ID]
+      };
+      const body =
+        `\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}` +
+        `\r\n--${boundary}\r\nContent-Type: text/csv; charset=UTF-8\r\n\r\n${csv}` +
+        `\r\n--${boundary}--`;
+      const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
+        body
+      });
+      if (!res.ok) return 'failed';
+      const created = await res.json();
+      if (!created?.id) return 'failed';
+      try { localStorage.setItem(GDRIVE_SHEET_ID_KEY, created.id); } catch { /* ignore */ }
+      return 'created';
+    } catch {
+      return 'failed';
     }
   }
 

@@ -1,7 +1,8 @@
 import type { PatientRecord } from '../types';
 import { exportRecordsToJSON, validateImportJSON } from '../utils/export-import';
 import type { ExportScope } from '../utils/export-import';
-import { googleDriveService, GDRIVE_FOLDER_ID, GDRIVE_FOLDER_URL } from '../utils/google-drive';
+import { googleDriveService, GDRIVE_FOLDER_ID, GDRIVE_FOLDER_URL, PATIENT_SHEET_NAME } from '../utils/google-drive';
+import { escapeHtml } from '../utils/escape';
 import { ensureBackupPassphrase, openBackupText } from '../utils/backup-passphrase';
 import { saveSafetySnapshot } from '../storage/safety-snapshot';
 import { MessageGenerator } from './message-generator';
@@ -214,6 +215,9 @@ export class SettingsModal {
           </div>
         </div>
 
+        <!-- Patient Google Sheet (optional, not encrypted) -->
+        <div id="gdrive-sheet-card" style="background: var(--color-bg-secondary); border: 0.5px solid var(--color-separator); border-radius: var(--radius-lg); padding: 16px;"></div>
+
         <!-- Google OAuth Client ID Configuration -->
         <div style="background: var(--color-bg-secondary); border: 0.5px solid var(--color-separator); border-radius: var(--radius-lg); padding: 16px;">
           <h4 style="font-size: 15px; font-weight: 600; margin-bottom: 4px;">Google OAuth 2.0 Client ID</h4>
@@ -248,6 +252,75 @@ export class SettingsModal {
 
     this.bindGDrivePaneEvents();
     this.updateGDriveStatusUI(status, lastTime);
+    this.renderPatientSheetCard();
+  }
+
+  /** The optional patient Google Sheet: a plain (not encrypted) copy of the list, refreshed after each backup. */
+  private renderPatientSheetCard(): void {
+    const card = this.overlayEl.querySelector('#gdrive-sheet-card') as HTMLElement | null;
+    if (!card) return;
+    const on = googleDriveService.isPatientSheetEnabled();
+    const url = googleDriveService.getPatientSheetUrl();
+
+    card.innerHTML = `
+      <h4 style="font-size: 15px; font-weight: 600; margin-bottom: 4px;">Patient Google Sheet</h4>
+      <p style="font-size: 12.5px; color: var(--color-text-secondary); margin-bottom: 10px;">
+        After every backup, also update a Google Sheet called "${PATIENT_SHEET_NAME}" in the backup folder:
+        name, last 4 IC digits, phone, next TCA, blood date and tests, plan, and MMT dose and review.
+        <strong>Unlike the backup, this sheet is not encrypted.</strong> Anyone who can open your Google Drive can read it.
+      </p>
+      <label class="settings-check">
+        <input type="checkbox" id="gdrive-sheet-toggle" ${on ? 'checked' : ''} />
+        <span>Keep a patient Google Sheet</span>
+      </label>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;" ${on ? '' : 'hidden'}>
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-msg-action" style="text-decoration: none;">Open sheet</a>` : ''}
+        <button type="button" id="btn-gdrive-sheet-now" class="btn-secondary btn-msg-action">Update sheet now</button>
+      </div>
+      <p id="gdrive-sheet-note" style="font-size: 12.5px; color: var(--color-text-secondary); margin-top: 8px;" aria-live="polite">
+        ${on && !url ? 'The sheet is created at the next backup, or tap Update sheet now.' : ''}
+      </p>
+    `;
+
+    const note = card.querySelector('#gdrive-sheet-note') as HTMLElement;
+    const updateNow = async () => {
+      if (!this.getRecordsCallback) return;
+      if (googleDriveService.getStatus() === 'Not Connected') {
+        note.textContent = 'Connect Google Drive above first.';
+        return;
+      }
+      note.textContent = 'Updating sheet…';
+      const result = await googleDriveService.syncPatientSheet(await this.getRecordsCallback());
+      if (result === 'failed') {
+        note.textContent = 'Could not update the sheet. Check your connection and try again.';
+        return;
+      }
+      toast.show(result === 'created' ? 'Patient sheet created in Google Drive' : 'Patient sheet updated');
+      this.renderPatientSheetCard();
+    };
+
+    card.querySelector('#btn-gdrive-sheet-now')?.addEventListener('click', () => { void updateNow(); });
+    (card.querySelector('#gdrive-sheet-toggle') as HTMLInputElement).addEventListener('change', async (e) => {
+      const input = e.target as HTMLInputElement;
+      if (input.checked) {
+        const sure = await confirmSheet.show({
+          title: 'Keep an unencrypted patient sheet?',
+          message: 'Patient names, phone numbers, appointments, blood tests and plans will be stored in Google Drive as a normal, readable Google Sheet. Anyone with access to your Google account, or to that file, can read it.\n\nYour backups stay encrypted. Only turn this on if your clinic allows patient lists in your Google account.',
+          confirmLabel: 'Turn On',
+          cancelLabel: 'Cancel',
+          isDestructive: true
+        });
+        if (!sure) { input.checked = false; return; }
+        googleDriveService.setPatientSheetEnabled(true);
+        this.renderPatientSheetCard();
+        if (googleDriveService.getStatus() !== 'Not Connected') void updateNow();
+      } else {
+        googleDriveService.setPatientSheetEnabled(false);
+        this.renderPatientSheetCard();
+        const n = this.overlayEl.querySelector('#gdrive-sheet-note') as HTMLElement | null;
+        if (n) n.textContent = 'Turned off. The sheet already in Google Drive is not deleted; remove it there if you no longer want it.';
+      }
+    });
   }
 
   private bindGDrivePaneEvents(): void {
@@ -346,6 +419,9 @@ export class SettingsModal {
     if (lastText && lastTime) {
       lastText.innerHTML = `Last Successful Backup: <strong>${new Date(lastTime).toLocaleString()}</strong>`;
     }
+
+    // A backup may have just created the patient sheet: show its Open link.
+    if (status === 'Backup Successful') this.renderPatientSheetCard();
 
     if (errorBanner) {
       if (lastError) {
