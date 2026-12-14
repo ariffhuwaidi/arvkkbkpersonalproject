@@ -46,6 +46,9 @@ import type { MMTEnrolData } from './components/mmt-enrol-modal';
 import { renderMMTReviewView } from './components/mmt-view';
 import { inProgram, newMMTProfile, doseStatusOn, followUpReasons, urineDue, programsOf } from './utils/mmt';
 import { findByIC } from './utils/merge';
+import { renderBloodDaysView } from './components/blood-days-view';
+import { planBloodDays, loadBloodSettings, saveBloodSettings, loadBloodOverrides, saveBloodOverride, formatBloodDay } from './utils/blood-days';
+import type { BloodDayGroup, PlannedPatient } from './utils/blood-days';
 import { getLocalTodayISO } from './utils/date';
 
 const PROGRAM_KEY = 'arv_kkbk_program';
@@ -64,6 +67,8 @@ class App {
   private recordsLoaded = false;
   /** Patient rows opened in the list; kept across re-renders. */
   private expandedRows = new Set<string>();
+  /** Blood day cards (and the rules panel) opened in the Blood tab. */
+  private expandedBlood = new Set<string>();
   private program: ProgramId = getSavedProgram();
   private mmtModal!: MMTModal;
   private mmtEnrolModal!: MMTEnrolModal;
@@ -119,7 +124,8 @@ class App {
     this.appointmentModal = new AppointmentModal();
     this.bloodCollectionModal = new BloodCollectionModal();
 
-    // 3. Initialize navigation bar
+    // 3. Initialize navigation bar. The Blood tab is ARV only.
+    if (this.program === 'MMT' && this.activeTab === 'blood') this.activeTab = 'records';
     this.navBar = new NavigationBar(this.activeTab, (newTab) => {
       this.activeTab = newTab;
       this.renderCurrentView();
@@ -339,6 +345,10 @@ class App {
     this.program = program;
     try { localStorage.setItem(PROGRAM_KEY, program); } catch { /* ignore */ }
     this.applyProgramLabels();
+    if (program === 'MMT' && this.activeTab === 'blood') {
+      this.navBar.setActiveTab('records'); // the Blood tab is ARV only; this also re-renders
+      return;
+    }
     this.renderCurrentView();
   }
 
@@ -363,13 +373,20 @@ class App {
   private renderCurrentView(): void {
     // The More tab is a separate page, not a list of patients
     const isMore = this.activeTab === 'more';
+    const isBlood = this.activeTab === 'blood' && this.program === 'ARV';
     document.querySelector('.main-content')?.classList.toggle('is-hidden', isMore);
-    document.querySelector('.fab-add')?.toggleAttribute('hidden', isMore);
+    document.querySelector('.toolbar-section')?.classList.toggle('is-hidden', isBlood);
+    document.querySelector('.fab-add')?.toggleAttribute('hidden', isMore || isBlood);
     if (isMore) {
       this.settingsModal.open(() => recordStorage.listAll(), (recs, mode) => this.handleImportRecords(recs, mode));
       return;
     }
     this.settingsModal.hide();
+
+    if (isBlood) {
+      this.renderBloodTab();
+      return;
+    }
 
     const isMMT = this.program === 'MMT';
     const scoped = this.scoped;
@@ -543,6 +560,88 @@ class App {
       onBloodAction: (rec, collection, action) => this.handleBloodAction(rec, collection, action),
       onScheduleBloodCollection: (rec) => this.handleScheduleBloodCollection(rec)
     };
+  }
+
+  // ------------------------------------------------------------------ Blood days
+
+  private renderBloodTab(): void {
+    this.summaryStripEl.style.display = 'none';
+    const today = getLocalTodayISO();
+    const settings = loadBloodSettings();
+    const plan = planBloodDays(this.records.filter(r => inProgram(r, 'ARV')), today, settings, loadBloodOverrides(today));
+
+    this.viewContainerEl.className = 'blood-days-container';
+    this.viewContainerEl.innerHTML = '';
+    this.viewContainerEl.appendChild(renderBloodDaysView({
+      plan,
+      settings,
+      today,
+      expanded: this.expandedBlood,
+      handlers: {
+        onSettingsChange: (next) => { saveBloodSettings(next); this.renderCurrentView(); },
+        onOpenPatient: (record) => this.detailsModal.open(record, this.buildDetailsHandlers()),
+        onChangeDay: (group, iso) => {
+          saveBloodOverride(group.suggested, iso, today);
+          this.renderCurrentView();
+          toast.show(iso ? `Blood day moved to ${formatBloodDay(iso)}` : `Back to ${formatBloodDay(group.suggested)}`);
+        },
+        onApplyGroup: (group) => { void this.applyBloodGroup(group); },
+        onMessageGroup: (group) => this.messageBloodGroup(group),
+        onMovePatient: (patient, iso) => {
+          void this.setBloodDates([patient.record.id], iso, `${patient.record.name} moved to ${formatBloodDay(iso)}`);
+        },
+        onSetDate: (patient, iso) => { void this.setAttentionDate(patient, iso); }
+      }
+    }));
+  }
+
+  /** Puts everyone in a blood day group on that day, after saying how many dates will change. */
+  private async applyBloodGroup(group: BloodDayGroup): Promise<void> {
+    const change = group.patients.filter(p => p.currentBloodDate !== group.date);
+    if (change.length === 0) return;
+    const replacing = change.filter(p => p.currentBloodDate).length;
+    const ok = await confirmSheet.show({
+      title: `Set blood date to ${formatBloodDay(group.date)}?`,
+      message: `${change.length} ${change.length === 1 ? 'patient' : 'patients'} will be booked for blood on ${formatBloodDay(group.date)}.${replacing ? `\n\n${replacing} already ${replacing === 1 ? 'has' : 'have'} a different blood date. ${replacing === 1 ? 'It is' : 'They are'} replaced, and a note of the old date is kept.` : ''}`,
+      confirmLabel: 'Set blood date',
+      cancelLabel: 'Cancel',
+      isDestructive: false
+    });
+    if (!ok) return;
+    await this.setBloodDates(change.map(p => p.record.id), group.date, `Blood date set for ${change.length} ${change.length === 1 ? 'patient' : 'patients'}`);
+  }
+
+  /** A date picked by hand for a patient the rules could not place; warns if it is too close to the TCA. */
+  private async setAttentionDate(patient: PlannedPatient, iso: string): Promise<void> {
+    if (iso > patient.latestOk) {
+      const ok = await confirmSheet.show({
+        title: 'Closer than the rule?',
+        message: `${patient.record.name}'s blood should be taken by ${formatBloodDay(patient.latestOk)}, at least ${patient.gapDays} days before the TCA. ${formatBloodDay(iso)} is later, so the results may not be back by the TCA.`,
+        confirmLabel: 'Use this date',
+        cancelLabel: 'Cancel',
+        isDestructive: false
+      });
+      if (!ok) return;
+    }
+    await this.setBloodDates([patient.record.id], iso, `${patient.record.name}: blood date ${formatBloodDay(iso)}`);
+  }
+
+  private async setBloodDates(ids: string[], iso: string, message: string): Promise<void> {
+    try {
+      for (const id of ids) await recordStorage.setBloodDate(id, iso);
+    } catch (err: any) {
+      toast.show(`Could not set the blood date: ${err?.message || 'error'}`);
+    }
+    this.records = await recordStorage.list();
+    this.renderCurrentView();
+    this.backupSoon();
+    toast.show(message);
+  }
+
+  /** Opens the Message Generator one patient at a time, each with the blood collection message for that day. */
+  private messageBloodGroup(group: BloodDayGroup): void {
+    this.navBar.setActiveTab('more');
+    this.settingsModal.openMessageQueue(group.patients.map(p => ({ record: p.record, date: group.date })));
   }
 
   /** Opens More > Message Generator with this patient's name, phone and dates filled in. */

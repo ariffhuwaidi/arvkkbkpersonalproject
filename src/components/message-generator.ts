@@ -43,6 +43,8 @@ export class MessageGenerator {
   private containerEl: HTMLElement;
   private getPatients: () => PatientRecord[] = () => [];
   private selectedPatient: PatientRecord | null = null;
+  private queue: { record: PatientRecord; date: string }[] = [];
+  private queueIndex = 0;
   private currentInputs: MessageGeneratorInputs = {
     templateType: 'blood_collection',
     tone: 'polite',
@@ -66,12 +68,42 @@ export class MessageGenerator {
     this.getPatients = getPatients;
   }
 
+  /**
+   * Starts a group of blood collection messages, one patient at a time, each with
+   * the group's blood day. "Next patient" moves on after each message is sent.
+   */
+  public startQueue(items: { record: PatientRecord; date: string }[]): void {
+    if (items.length === 0) return;
+    this.queue = items;
+    this.queueIndex = 0;
+    this.currentInputs.templateType = 'blood_collection';
+    this.currentInputs.time = 'Sebelum 8.30 pagi';
+    (this.containerEl.querySelector('#msg-select-template') as HTMLSelectElement).value = 'blood_collection';
+    this.showQueueItem();
+  }
+
+  private showQueueItem(): void {
+    const item = this.queue[this.queueIndex];
+    this.selectPatient(item.record, { scheduledDate: item.date });
+    const last = this.queueIndex === this.queue.length - 1;
+    (this.containerEl.querySelector('#msg-queue') as HTMLElement).hidden = false;
+    (this.containerEl.querySelector('#msg-queue-text') as HTMLElement).innerHTML =
+      `Blood day messages: <strong>${this.queueIndex + 1} of ${this.queue.length}</strong> · ${escapeHtml(item.record.name)}${item.record.phone ? '' : ' (no phone number)'}`;
+    (this.containerEl.querySelector('#btn-queue-next') as HTMLElement).textContent = last ? 'Finish' : 'Next patient';
+  }
+
+  private stopQueue(): void {
+    this.queue = [];
+    this.queueIndex = 0;
+    (this.containerEl.querySelector('#msg-queue') as HTMLElement).hidden = true;
+  }
+
   /** Fills in name, phone and the date this message type needs from the patient's record. */
-  public selectPatient(record: PatientRecord): void {
+  public selectPatient(record: PatientRecord, dates: Partial<Pick<MessageGeneratorInputs, 'scheduledDate' | 'oldDate'>> = {}): void {
     this.selectedPatient = record;
     this.currentInputs.patientName = record.name;
     this.currentInputs.phone = record.phone || '';
-    Object.assign(this.currentInputs, patientDatesFor(record, this.currentInputs.templateType));
+    Object.assign(this.currentInputs, patientDatesFor(record, this.currentInputs.templateType), dates);
 
     (this.containerEl.querySelector('#msg-inp-name') as HTMLInputElement).value = record.name;
     (this.containerEl.querySelector('#msg-inp-phone') as HTMLInputElement).value = record.phone || '';
@@ -147,6 +179,15 @@ export class MessageGenerator {
 
   private render(): void {
     this.containerEl.innerHTML = `
+      <!-- Group messaging: steps through a blood day's patients one at a time -->
+      <section class="msg-queue" id="msg-queue" aria-label="Group messages" aria-live="polite" hidden>
+        <div class="msg-queue-text" id="msg-queue-text"></div>
+        <div class="msg-queue-actions">
+          <button type="button" class="btn-primary" id="btn-queue-next">Next patient</button>
+          <button type="button" class="btn-secondary" id="btn-queue-stop">Stop</button>
+        </div>
+      </section>
+
       <!-- Section 1: Message Configuration (iOS Inset Group) -->
       <section class="msg-card-section" aria-label="Message Configuration">
         <div class="msg-section-header">
@@ -365,6 +406,18 @@ export class MessageGenerator {
       });
     }
 
+    // 3a. Group messages
+    this.containerEl.querySelector('#btn-queue-next')!.addEventListener('click', () => {
+      if (this.queueIndex < this.queue.length - 1) {
+        this.queueIndex++;
+        this.showQueueItem();
+      } else {
+        this.stopQueue();
+        toast.show('All messages done');
+      }
+    });
+    this.containerEl.querySelector('#btn-queue-stop')!.addEventListener('click', () => this.stopQueue());
+
     // 3b. Patient search
     const searchInput = this.containerEl.querySelector('#msg-patient-search') as HTMLInputElement;
     searchInput.addEventListener('input', () => this.renderPatientResults(searchInput.value));
@@ -429,6 +482,7 @@ export class MessageGenerator {
         const phoneInp = this.containerEl.querySelector('#msg-inp-phone') as HTMLInputElement;
         if (phoneInp) phoneInp.value = '';
         this.clearPatient(false);
+        this.stopQueue();
 
         this.renderDynamicFields();
         this.updatePreview();

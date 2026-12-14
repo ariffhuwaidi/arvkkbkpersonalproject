@@ -12,12 +12,12 @@ import { rec } from './helpers';
 afterEach(() => { document.body.innerHTML = ''; });
 
 describe('bottom navigation', () => {
-  it('has exactly Records, TCA and More, and switches tabs', () => {
+  it('has exactly Records, TCA, Blood and More, and switches tabs', () => {
     const onChange = vi.fn();
     new NavigationBar('records', onChange);
     const tabs = [...document.querySelectorAll<HTMLButtonElement>('.tab-item')];
-    expect(tabs.map(t => t.dataset.tab)).toEqual(['records', 'tca', 'more']);
-    expect(tabs.map(t => t.textContent!.trim())).toEqual(['Records', 'TCA', 'More']);
+    expect(tabs.map(t => t.dataset.tab)).toEqual(['records', 'tca', 'blood', 'more']);
+    expect(tabs.map(t => t.textContent!.trim())).toEqual(['Records', 'TCA', 'Blood', 'More']);
     tabs[1].click();
     expect(onChange).toHaveBeenCalledWith('tca');
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');

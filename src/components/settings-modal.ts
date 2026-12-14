@@ -36,6 +36,12 @@ export class SettingsModal {
     this.messageGenerator.setPatientSource(handlers.getPatients);
   }
 
+  /** Jumps to the Message Generator and steps through these patients, one blood collection message each. */
+  public openMessageQueue(items: { record: PatientRecord; date: string }[]): void {
+    this.switchTab('message_gen');
+    this.messageGenerator.startQueue(items);
+  }
+
   /** Jumps to the Message Generator with this patient already chosen. */
   public openMessageFor(record: PatientRecord): void {
     this.switchTab('message_gen');

@@ -869,6 +869,54 @@ export class IndexedDBStorage implements IRecordStorage {
     return { oldCollection, nextCollection };
   }
 
+  /**
+   * Sets the date of the patient's upcoming blood collection (used by the Blood tab
+   * to put patients on one blood day). The scheduled collection is changed in place
+   * with a note of the old date; with none scheduled, a new one is made with the
+   * patient's tests. The next TCA appointment's blood date is kept in step because
+   * the profile shows it. Collections already taken are never touched.
+   */
+  async setBloodDate(patientId: string, isoDate: string): Promise<PatientRecord> {
+    const patient = await this.get(patientId);
+    if (!patient) throw new Error(`Patient ${patientId} not found`);
+
+    const collections = [...(patient.bloodCollections || [])];
+    const scheduled = collections.filter(c => c.status === 'Scheduled');
+    const target = scheduled.find(c => c.scheduledDate === patient.bloodInvestigationDate) || scheduled[0];
+    if (target && target.scheduledDate === isoDate) return patient;
+
+    const now = new Date().toISOString();
+    if (target) {
+      const index = collections.indexOf(target);
+      const was = target.scheduledDate.split('-').reverse().join('/');
+      collections[index] = {
+        ...target,
+        scheduledDate: isoDate,
+        notes: `${target.notes ? `${target.notes} · ` : ''}Moved from ${was} (blood day)`,
+        updatedAt: now
+      };
+    } else {
+      collections.push({
+        id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `bld_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        patientId,
+        scheduledDate: isoDate,
+        scheduledTime: 'Before 8.30 am',
+        status: 'Scheduled',
+        bloodInvestigations: [...(patient.bloodInvestigations || [])],
+        bloodOther: patient.bloodOther,
+        notes: 'Set from blood days',
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+
+    const appointments = (patient.appointments || []).map(a =>
+      a.status === 'Scheduled' && a.tcaDate === patient.nextTca ? { ...a, bloodInvestigationDate: isoDate, updatedAt: now } : a
+    );
+
+    return this.save({ ...patient, appointments, bloodCollections: collections });
+  }
+
   async setPatientActiveStatus(patientId: string, isActive: boolean): Promise<PatientRecord> {
     const patient = await this.get(patientId);
     if (!patient) throw new Error(`Patient ${patientId} not found`);

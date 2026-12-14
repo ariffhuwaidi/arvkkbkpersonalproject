@@ -5,7 +5,7 @@ export const TAB_STORAGE_KEY = 'arv_kkbk_active_tab';
 export function getSavedTab(): ActiveTab {
   try {
     const saved = localStorage.getItem(TAB_STORAGE_KEY);
-    if (saved === 'records' || saved === 'tca' || saved === 'more') {
+    if (saved === 'records' || saved === 'tca' || saved === 'blood' || saved === 'more') {
       return saved;
     }
   } catch {}
@@ -59,6 +59,15 @@ export class NavigationBar {
           </svg>
         </div>
         <span class="tab-label">TCA</span>
+      </button>
+
+      <button type="button" class="tab-item ${this.activeTab === 'blood' ? 'is-active' : ''}" data-tab="blood" role="tab" aria-selected="${this.activeTab === 'blood'}">
+        <div class="tab-icon-wrapper">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.7c3.2 3.9 6 6.9 6 10.3a6 6 0 0 1-12 0c0-3.4 2.8-6.4 6-10.3z"></path>
+          </svg>
+        </div>
+        <span class="tab-label">Blood</span>
       </button>
 
       <button type="button" class="tab-item ${this.activeTab === 'more' ? 'is-active' : ''}" data-tab="more" role="tab" aria-selected="${this.activeTab === 'more'}">

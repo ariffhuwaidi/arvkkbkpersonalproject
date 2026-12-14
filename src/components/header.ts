@@ -37,6 +37,9 @@ export function createHeader(callbacks: HeaderCallbacks): HTMLElement {
           <button type="button" class="desktop-tab-btn ${callbacks.activeTab === 'tca' ? 'is-active' : ''}" data-tab="tca" role="tab" aria-selected="${callbacks.activeTab === 'tca'}">
             TCA
           </button>
+          <button type="button" class="desktop-tab-btn ${callbacks.activeTab === 'blood' ? 'is-active' : ''}" data-tab="blood" role="tab" aria-selected="${callbacks.activeTab === 'blood'}">
+            Blood
+          </button>
           <button type="button" class="desktop-tab-btn ${callbacks.activeTab === 'more' ? 'is-active' : ''}" data-tab="more" role="tab" aria-selected="${callbacks.activeTab === 'more'}">
             More
           </button>
