@@ -28,7 +28,21 @@ export interface BloodDaysOptions {
   handlers: BloodDaysHandlers;
 }
 
-const CHEVRON = '<svg class="bd-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+/**
+ * A date field built the way every other form in the app builds one: wrapped in
+ * .date-input-container with .form-date-input. That pair stops iPhone Safari from
+ * sizing the native date control wider than its box.
+ */
+function dateField(attrs: string): string {
+  return `<div class="date-input-container">
+    <input type="date" class="form-input form-date-input" ${attrs} />
+    <svg class="date-picker-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line>
+    </svg>
+  </div>`;
+}
+
+const CHEVRON ='<svg class="bd-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
 
 export function gapLabel(days: number): string {
   if (days % 7 === 0) return `${days / 7} ${days === 7 ? 'week' : 'weeks'}`;
@@ -130,9 +144,9 @@ function groupCard(g: BloodDayGroup, o: BloodDaysOptions): HTMLElement {
         <button type="button" class="btn-secondary" data-act="change">Change day</button>
       </div>
       <div class="bd-change" hidden>
-        <label class="bd-field"><span>New blood day (latest ${escapeHtml(formatBloodDay(g.latestMove))})</span>
-          <input class="form-input" type="date" min="${today}" max="${g.latestMove}" value="${g.date}" />
-        </label>
+        <div class="bd-field"><label for="bd-day-${g.suggested}">New blood day (latest ${escapeHtml(formatBloodDay(g.latestMove))})</label>
+          ${dateField(`id="bd-day-${g.suggested}" min="${today}" max="${g.latestMove}" value="${g.date}"`)}
+        </div>
         <div class="bd-actions">
           <button type="button" class="btn-primary" data-act="save-day">Save day</button>
           ${g.date !== g.suggested ? `<button type="button" class="btn-secondary" data-act="reset-day">Back to ${escapeHtml(formatBloodDay(g.suggested))}</button>` : ''}
@@ -222,7 +236,7 @@ function attentionCard(o: BloodDaysOptions): HTMLElement | null {
         <div class="bd-ptests">${testChips(p.record)}</div>
       </div>
       <div class="bd-setdate">
-        <input class="form-input" type="date" min="${o.today}" value="${p.currentBloodDate && p.currentBloodDate >= o.today ? p.currentBloodDate : ''}" aria-label="Blood date for ${escapeHtml(p.record.name)}" />
+        ${dateField(`min="${o.today}" value="${p.currentBloodDate && p.currentBloodDate >= o.today ? p.currentBloodDate : ''}" aria-label="Blood date for ${escapeHtml(p.record.name)}"`)}
         <button type="button" class="btn-secondary" data-act="set">Set</button>
       </div>
       <p class="bd-error" role="alert" aria-live="assertive"></p>`;

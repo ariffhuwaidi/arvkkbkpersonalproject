@@ -120,6 +120,20 @@ describe('Blood days screen', () => {
     expect(handlers.onChangeDay).toHaveBeenCalledWith(plan.groups[0], '2027-01-08');
   });
 
+  it('builds its date fields the way the rest of the app does, so iPhone Safari cannot overflow them', () => {
+    const { el } = setup([person('a', '2027-02-16'), person('late', '2027-01-05')], {}, new Set(['2027-01-12']));
+    const dates = [...el.querySelectorAll<HTMLInputElement>('input[type="date"]')];
+    expect(dates).toHaveLength(2); // Change day, and the Needs attention row
+    for (const input of dates) {
+      expect(input.classList.contains('form-date-input')).toBe(true);
+      expect(input.parentElement!.classList.contains('date-input-container')).toBe(true);
+      expect(input.parentElement!.querySelector('.date-picker-icon')).not.toBeNull();
+    }
+    // The label points at its field, so tapping it focuses the date.
+    const label = el.querySelector<HTMLLabelElement>('.bd-change label')!;
+    expect(el.querySelector(`#${label.htmlFor}`)).toBe(dates[0]);
+  });
+
   it('shows a moved day, with a way back to the suggested one', () => {
     const { el, handlers } = setup(undefined, { '2027-01-12': '2027-01-08' }, new Set(['2027-01-12']));
     const card = el.querySelector('.bd-card')!;
