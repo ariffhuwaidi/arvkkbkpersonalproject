@@ -149,6 +149,7 @@ export type SortField =
   | 'blood_asc'
   | 'blood_desc'
   | 'investigations_asc'
+  | 'investigations_desc'
   | 'plan_asc'
   | 'name_asc'
   | 'name_desc'

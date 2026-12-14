@@ -9,7 +9,8 @@ export const SORT_OPTIONS: SortOptionDefinition[] = [
   { id: 'tca_desc', label: 'Next TCA (Latest first)', shortLabel: 'TCA Latest' },
   { id: 'blood_asc', label: 'Blood date (Earliest first)', shortLabel: 'Blood Earliest' },
   { id: 'blood_desc', label: 'Blood date (Latest first)', shortLabel: 'Blood Latest' },
-  { id: 'investigations_asc', label: 'Blood investigations', shortLabel: 'Investigations' },
+  { id: 'investigations_asc', label: 'Blood tests (VL, CD4 first)', shortLabel: 'Tests: VL first' },
+  { id: 'investigations_desc', label: 'Blood tests (VL, CD4 last)', shortLabel: 'Tests: VL last' },
   { id: 'plan_asc', label: 'Plan (A to Z)', shortLabel: 'Plan' },
   { id: 'name_asc', label: 'Name (A to Z)', shortLabel: 'Name A–Z' },
   { id: 'name_desc', label: 'Name (Z to A)', shortLabel: 'Name Z–A' },
@@ -98,20 +99,23 @@ export function sortRecords(records: PatientRecord[], sort: SortField): PatientR
         return comp !== 0 ? comp : compareTieBreaker(a, b);
       }
 
-      case 'investigations_asc': {
+      case 'investigations_asc':
+      case 'investigations_desc': {
         const emptyA = !a.bloodInvestigations || a.bloodInvestigations.length === 0;
         const emptyB = !b.bloodInvestigations || b.bloodInvestigations.length === 0;
         if (emptyA && emptyB) return compareTieBreaker(a, b);
-        if (emptyA) return 1; // empty goes last
+        if (emptyA) return 1; // empty goes last, in both directions
         if (emptyB) return -1;
 
+        // Up: the earliest test in the clinic's order (VL, CD4, ...) first, fewer tests first on a tie.
+        // Down: the exact reverse of that.
+        const dir = sort === 'investigations_desc' ? -1 : 1;
         const minA = getLowestInvestigationIndex(a.bloodInvestigations);
         const minB = getLowestInvestigationIndex(b.bloodInvestigations);
-        if (minA !== minB) return minA - minB;
+        if (minA !== minB) return dir * (minA - minB);
 
-        // Tied on first investigation: compare count
         const countDiff = a.bloodInvestigations.length - b.bloodInvestigations.length;
-        return countDiff !== 0 ? countDiff : compareTieBreaker(a, b);
+        return countDiff !== 0 ? dir * countDiff : compareTieBreaker(a, b);
       }
 
       case 'plan_asc': {

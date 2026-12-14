@@ -129,8 +129,8 @@ export function createArvTable(
   table.setAttribute('aria-label', 'Patients');
   table.appendChild(header([
     { label: 'Patient', sorts: ['name_asc', 'name_desc'] },
-    { label: 'Next TCA / blood', sorts: ['tca_asc', 'tca_desc'] },
-    { label: 'Blood tests', sorts: ['investigations_asc', 'investigations_asc'] }
+    { label: 'TCA', sorts: ['tca_asc', 'tca_desc'] },
+    { label: 'Blood tests', sorts: ['investigations_asc', 'investigations_desc'] }
   ], opts.sort, opts.onSort));
 
   for (const r of records) {

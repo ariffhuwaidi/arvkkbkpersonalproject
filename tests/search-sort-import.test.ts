@@ -1,7 +1,8 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { BLOOD_INVESTIGATION_OPTIONS } from '../src/types';
 import { filterRecords } from '../src/utils/search';
-import { sortRecords } from '../src/utils/sort';
+import { SORT_OPTIONS, getSavedSort, saveSortPreference, sortRecords } from '../src/utils/sort';
 import { generateDemoRecords } from '../src/utils/demo-data';
 import { validateImportJSON } from '../src/utils/export-import';
 import { rec } from './helpers';
@@ -47,6 +48,33 @@ describe('sorting', () => {
   it('by investigations follows the option order, empty last', () => {
     expect(sortRecords(records, 'investigations_asc').map(r => r.name)).toEqual(['Alice', 'Charlie', 'Zack', 'Bob']);
   });
+  it('by investigations also works the other way round, with empty still last', () => {
+    expect(sortRecords(records, 'investigations_desc').map(r => r.name)).toEqual(['Zack', 'Charlie', 'Alice', 'Bob']);
+    // Same first test: fewer tests first going up, more tests first going down.
+    const same = [
+      rec({ id: 'x', name: 'Two', bloodInvestigations: ['VL', 'CD4'] }),
+      rec({ id: 'y', name: 'One', bloodInvestigations: ['VL'] })
+    ];
+    expect(sortRecords(same, 'investigations_asc').map(r => r.name)).toEqual(['One', 'Two']);
+    expect(sortRecords(same, 'investigations_desc').map(r => r.name)).toEqual(['Two', 'One']);
+  });
+
+  it('every sort the list headers use can go both ways, and each way can be saved', () => {
+    const varied = [
+      rec({ id: '1', name: 'Ann', nextTca: '2027-01-10', bloodInvestigations: ['VL'] }),
+      rec({ id: '2', name: 'Bea', nextTca: '2027-02-10', bloodInvestigations: ['CD4'] }),
+      rec({ id: '3', name: 'Cid', nextTca: '2027-03-10', bloodInvestigations: ['LFT'] })
+    ];
+    for (const [up, down] of [['name_asc', 'name_desc'], ['tca_asc', 'tca_desc'], ['investigations_asc', 'investigations_desc']] as const) {
+      expect(SORT_OPTIONS.map(o => o.id)).toEqual(expect.arrayContaining([up, down]));
+      expect(sortRecords(varied, up).map(r => r.id)).toEqual(['1', '2', '3']);
+      expect(sortRecords(varied, down).map(r => r.id)).toEqual(['3', '2', '1']);
+      saveSortPreference(down);
+      expect(getSavedSort()).toBe(down); // an unknown sort would silently fall back to the default
+    }
+    localStorage.clear();
+  });
+
   it('by plan is alphabetical, empty last', () => {
     expect(sortRecords(records, 'plan_asc').map(r => r.name)).toEqual(['Alice', 'Charlie', 'Zack', 'Bob']);
   });

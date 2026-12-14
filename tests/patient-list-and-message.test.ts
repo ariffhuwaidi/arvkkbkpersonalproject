@@ -7,6 +7,7 @@ import { toWhatsAppNumber } from '../src/utils/phone';
 import { getLocalTodayISO } from '../src/utils/date';
 import { addDays } from '../src/utils/mmt';
 import { mmt, rec } from './helpers';
+import type { SortField } from '../src/types';
 
 afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); });
 
@@ -32,7 +33,7 @@ describe('ARV patient list', () => {
   it('shows one short row per patient with three columns', () => {
     const el = createArvTable(people, { sort: 'tca_asc', onSort: () => {}, expanded: new Set(), actions: arvActions });
     const headers = [...el.querySelectorAll('.pt-head .pt-th')].map(h => h.textContent!.replace(/[↑↓]/g, '').trim()).filter(Boolean);
-    expect(headers).toEqual(['Patient', 'Next TCA / blood', 'Blood tests']);
+    expect(headers).toEqual(['Patient', 'TCA', 'Blood tests']);
     const rows = el.querySelectorAll('.pt-row');
     expect(rows).toHaveLength(2);
     const first = rows[0].textContent!;
@@ -89,6 +90,29 @@ describe('ARV patient list', () => {
     expect(onSort).toHaveBeenLastCalledWith('tca_desc');
     nameHead.click();
     expect(onSort).toHaveBeenLastCalledWith('name_asc');
+  });
+
+  it('every sortable column goes both ways: up, then down, then back up', () => {
+    // Redraws the table like the app does after each tap.
+    let sort: SortField = 'tca_asc';
+    const taps: SortField[] = [];
+    const draw = () => createArvTable(people, { sort, onSort: (next) => { sort = next; taps.push(next); }, expanded: new Set(), actions: arvActions });
+    const headFor = (el: HTMLElement, label: string) => [...el.querySelectorAll<HTMLButtonElement>('.pt-sort')].find(b => b.textContent!.startsWith(label))!;
+
+    for (const [label, up, down] of [['Patient', 'name_asc', 'name_desc'], ['TCA', 'tca_asc', 'tca_desc'], ['Blood tests', 'investigations_asc', 'investigations_desc']] as const) {
+      taps.length = 0;
+      sort = 'plan_asc'; // something else, so the first tap goes to "up"
+      headFor(draw(), label).click();
+      expect(sort).toBe(up);
+      expect(headFor(draw(), label).getAttribute('aria-sort')).toBe('ascending');
+      headFor(draw(), label).click();
+      expect(sort).toBe(down);
+      expect(headFor(draw(), label).getAttribute('aria-sort')).toBe('descending');
+      expect(headFor(draw(), label).textContent).toContain('↓');
+      headFor(draw(), label).click();
+      expect(sort).toBe(up);
+      expect(new Set(taps).size).toBe(2); // not stuck on one direction
+    }
   });
 });
 

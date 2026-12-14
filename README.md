@@ -1,4 +1,4 @@
-# ARV KKBK (Antiretroviral Klinik Kesihatan Bandar Kulim)
+﻿# ARV KKBK (Antiretroviral Klinik Kesihatan Bandar Kulim)
 
 A mobile-first, iOS-inspired personal record tracker designed primarily for iPhone Safari and secondarily for Windows Chrome and Microsoft Edge.
 
@@ -12,7 +12,7 @@ A mobile-first, iOS-inspired personal record tracker designed primarily for iPho
 ## Key Features
 
 1. **Two-Tab App Navigation**:
-   - **Records Tab**: Search, All / New / Existing filter and sorting, with patients in a compact list (Patient, Next TCA / blood, Blood tests). Tap a column header to sort; tap a row to open IC, phone, plan and actions (Open profile, Edit, Message, More). The MMT list shows dose, today's status, missed days and next review the same way.
+   - **Records Tab**: Search, All / New / Existing filter and sorting, with patients in a compact list (Patient, TCA, Blood tests). Tap a column header to sort; tap a row to open IC, phone, plan and actions (Open profile, Edit, Message, More). The MMT list shows dose, today's status, missed days and next review the same way.
    - **TCA Tab**: Chronologically grouped appointment timeline with sticky headers:
      - **Overdue**
      - **This Week (Next 7 days)**
